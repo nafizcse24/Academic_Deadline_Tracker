@@ -65,7 +65,15 @@ const adminStatsRoutes   = require('./routes/adminStatsRoutes');
 const analyticsRoutes    = require('./routes/analyticsRoutes');
 const aiRoutes           = require('./routes/aiRoutes');
 
-// Health check
+// Root & Health check
+app.get('/', (req, res) => {
+  res.json({
+    status: 'ok',
+    message: 'Student Academic Tracker API is running',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -143,6 +151,10 @@ app.use((err, req, res, next) => {
 // --------------- Start Server ---------------
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = app;
