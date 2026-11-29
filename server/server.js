@@ -1,15 +1,19 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 
 // Load environment variables
 dotenv.config();
 
-// Connect to MongoDB
-connectDB();
+// Attempt initial DB connection when running locally; serverless routes also await connectDB()
+if (!process.env.VERCEL) {
+  connectDB();
+}
 
 const app = express();
+app.set('trust proxy', 1);
 
 // --------------- Security Hardening ---------------
 // Disable X-Powered-By to prevent framework fingerprinting
@@ -25,13 +29,18 @@ app.use((req, res, next) => {
 });
 
 // Configure CORS origin whitelist
+const clientOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((u) => u.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  ...clientOrigins,
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:3000',
   'http://localhost:5001',
-].filter(Boolean);
+];
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -65,21 +74,52 @@ const adminStatsRoutes   = require('./routes/adminStatsRoutes');
 const analyticsRoutes    = require('./routes/analyticsRoutes');
 const aiRoutes           = require('./routes/aiRoutes');
 
-// Root & Health check
-app.get('/', (req, res) => {
-  res.json({
+// Root & Health check (works even if DB is disconnected so diagnostics remain visible)
+const buildHealthPayload = async () => {
+  let dbStatus = mongoose.connection.readyState === 1 ? 'connected' : 'disconnected';
+  let dbError = null;
+  if (dbStatus !== 'connected') {
+    try {
+      await connectDB();
+      dbStatus = mongoose.connection.readyState === 1 ? 'connected' : 'disconnected';
+    } catch (err) {
+      dbError = err.message;
+    }
+  }
+  return {
     status: 'ok',
     message: 'Student Academic Tracker API is running',
+    database: dbStatus,
+    ...(dbError ? { databaseError: dbError } : {}),
+    env: {
+      mongodbUriSet: Boolean(process.env.MONGODB_URI),
+      jwtSecretSet: Boolean(process.env.JWT_SECRET),
+      clientUrlSet: Boolean(process.env.CLIENT_URL),
+    },
     timestamp: new Date().toISOString(),
-  });
+  };
+};
+
+app.get('/', async (req, res) => {
+  res.json(await buildHealthPayload());
 });
 
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    message: 'Student Academic Tracker API is running',
-    timestamp: new Date().toISOString(),
-  });
+app.get('/api/health', async (req, res) => {
+  res.json(await buildHealthPayload());
+});
+
+// Ensure MongoDB connection before handling API resource requests
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    res.status(503).json({
+      success: false,
+      message: 'Database connection unavailable',
+      details: err.message,
+    });
+  }
 });
 
 // Authentication routes (public with rate limiting)
