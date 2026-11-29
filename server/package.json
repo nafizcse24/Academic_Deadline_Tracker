@@ -9,6 +9,7 @@
     "seed": "node scripts/seed.js",
     "create-admin": "node scripts/createAdmin.js",
     "create-superadmin": "node scripts/createSuperAdmin.js",
+    "reset-db": "node scripts/resetAndCreateSuperAdmin.js",
     "test:endpoints": "node scripts/testEndpoints.js"
   },
   "keywords": [],
